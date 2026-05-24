@@ -1255,12 +1255,19 @@ PluginManager.prototype.renameFolder = function (folder) {
 
   var newFolderName = self.pluginPath[1] + name;
 
-  exec('/bin/mv ' + folder + ' ' + newFolderName, function (error, stdout, stderr) {
+  fs.remove(newFolderName, function (error, stdout, stderr) {
     if (error !== null) {
-      self.logger.error('Error renaming plugin folder: ' + error);
+      self.logger.error('Error removing plugin folder: ' + error);
       defer.reject(error);
     } else {
-      defer.resolve(newFolderName);
+      fs.move(folder, newFolderName, function (error, stdout, stderr) {
+        if (error !== null) {
+          self.logger.error('Error renaming plugin folder: ' + error);
+          defer.reject(error);
+        } else {
+          defer.resolve(newFolderName);
+        }
+      });
     }
   });
 
@@ -1278,19 +1285,28 @@ PluginManager.prototype.moveToCategory = function (folder) {
   var category = package_json.volumio_info.plugin_type;
 
   var newFolderName = self.pluginPath[1] + category;
+  var finalFolderName = newFolderName + '/' + name;
+
   self.coreCommand.reportBackendEvent("Plugin Installed", {plugin: name});
 
-  fs.remove(newFolderName + '/' + name, function () {
-    self.createFolder(newFolderName)
-      .then(exec('/bin/mv ' + folder + ' ' + newFolderName, function (error, stdout, stderr) {
-        if (error !== null) {
-          self.logger.error('Error moving plugin folder: ' + error);
-          defer.reject(error);
-        } else {
-          execSync('/bin/sync', { uid: 1000, gid: 1000, encoding: 'utf8' });
-          defer.resolve(newFolderName + '/' + name);
-        }
-      }));
+  exec('echo volumio | sudo -S /bin/rm -rf ' + finalFolderName, function (error) {
+    if (error) {
+      self.logger.error('Error removing plugin folder: ' + error);
+      defer.reject(error);
+    } else {
+      self.createFolder(newFolderName)
+        .then(function () {
+          fs.move(folder, finalFolderName, function (error) {
+            if (error) {
+              self.logger.error('Error moving plugin folder: ' + error);
+              defer.reject(error);
+            } else {
+              execSync('/bin/sync', { uid: 1000, gid: 1000, encoding: 'utf8' });
+              defer.resolve(finalFolderName);
+            }
+          });
+        });
+    }
   });
 
   return defer.promise;
